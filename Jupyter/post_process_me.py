@@ -1570,6 +1570,7 @@ def main():
     # Compare the glider wind quantities before and after the standard deviation wind filters have been applied 
     plot_qc_diagnostics(df_glider, df_glider_clean)
 
+    # df_glider_clean.to_csv('nonlinfit_results_FLRD029BF_wind_thresholding.csv')
 
     ################################################################
     ### 3. Cluster measurements by spatial and temporal distance ###
