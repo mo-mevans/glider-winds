@@ -29,16 +29,26 @@ import time
 
 # # 0.2. Global Constants and Configuration
 
+# select glider date
+BEACONS_DATE = "20260925"  # CHANGE THIS for the glider date of interest
+# modify glider time range (hours), as needed
+BEACONS_TIMES = ("09", "10", "11", "12", "13", "14", "15")  # CHANGE THIS for the hours of interest
+
 # location of streamed OGN APRS .parquet files
-root = "/data/scratch/matt.evans/aprs_data/2026-09-25/"
-# filenames = ["beacons_20260925_1445.parquet", "beacons_20260925_1450.parquet"]
+ROOT = f"/data/scratch/matt.evans/aprs_data/{pd.Timestamp(BEACONS_DATE).strftime('%Y-%m-%d')}/"
 
-files1 = sorted(list(Path(root).glob("beacons_20260925_14*")))
-files2 = sorted(list(Path(root).glob("beacons_20260925_15*")))
-filenames = files1 + files2
+# output directory name, e.g. 20260925_0900Z-1600Z_UK (end time is the hour after the last hour retrieved)
+# this location is used to store each separate glider .parquet file
+OUTPUT_DIR = f"{BEACONS_DATE}_{BEACONS_TIMES[0]}00Z-{int(BEACONS_TIMES[-1]) + 1:02d}00Z_UK"
+
+filenames = []
+for beacon_time in BEACONS_TIMES:
+    files = sorted(list(Path(ROOT).glob(f"beacons_{BEACONS_DATE}_{beacon_time}*")))
+    filenames += files
+
 filenames = [Path(i).name for i in filenames]
-print(filenames)
 
+print(filenames)
 
 
 # helper function to obtain the lat/lon co-ords of the OGN receivers
@@ -55,15 +65,6 @@ def load_ogn_receiver_locations(filename):
 
     return {'latitude': ogn_lats, 'longitude': ogn_lons}
 
-
-
-
-
-# # Code to get all OGN APRS files stored in a directory
-# # globbing all the glider flight files and storing the file names in a list
-# # leave commented out for now - will be needed when dealing with several glider flights
-# glider_files = list(Path(root).glob("beacons_*.parquet"))
-# glider_file_names = sorted([i for i in glider_files])
 
 
 # # 1. Extract the UTC timestamps encoded in the input filenames.
@@ -212,7 +213,7 @@ def plot_messages(df, lat_col='latitude', lon_col='longitude',
         'legend.fontsize': 12,
     })
 
-    fig, ax = plt.subplots(figsize=(7, 5), layout='constrained',
+    fig, ax = plt.subplots(figsize=(10, 8), layout='constrained',
                            subplot_kw={'projection': ccrs.PlateCarree()})
     
     ax.add_feature(cfeature.LAND, facecolor='lightgrey')
@@ -260,16 +261,12 @@ def plot_messages(df, lat_col='latitude', lon_col='longitude',
     ax.scatter(ogn_other_locations[lon_col], ogn_other_locations[lat_col],
         s=20, alpha=1.0, color='grey', label='Other Locations')
 
-
     # plot UK sonde lat/lon launch locations (23:15Z launch)
     ax.scatter(sonde_lons_23Z, sonde_lats_23Z, s=20, alpha=1.0,
         color='dodgerblue', label='Radiosondes 23:15Z')
     # highlight sondes with a 11:15Z launch
     ax.scatter(sonde_lons_11Z, sonde_lats_11Z, s=20, alpha=1.0,
         color='orangered', label='Radiosondes 11:15Z')
-
-
-
 
     cbar = fig.colorbar(scatter, ax=ax, shrink=0.8, pad=0.02)
     cbar.set_label('Time (hr of day)')
@@ -449,7 +446,7 @@ def plot_flight_path(message_counts, g1df, keyidx=0):
     # A sawtooth pattern in altitude is a strong indicator of thermal soaring, as the glider climbs in a thermal and then glides down to the next thermal, and so on.
     gkey, message_count = message_counts[keyidx]
 
-    fig = plt.figure(figsize=(4, 3))
+    fig = plt.figure(figsize=(6, 4))
     plt.plot(g1df.timestamp, g1df.altitude, marker='o', linestyle='', markersize=3, label = gkey)
 
     plt.legend()
@@ -479,7 +476,7 @@ def main():
     frames = []
     # globbing all parquet files in directory
     for f in filenames:
-        f = root + f
+        f = ROOT + f
 
         df = pd.read_parquet(f)
         frames.append(df)
@@ -528,26 +525,26 @@ def main():
     print(gliders_uk_df)
 
 
-    #########################
-    ### 4. Group Messages ###
-    #########################
-    print("*************************************")
-    print("Group Messages by Glider Flight Track")
-    print("*************************************")
+    ################################################################
+    ### 4. Group Messages and Output Active Gliders to .parquets ###
+    ################################################################
+    print("************************************************************")
+    print("Group Messages by Glider Flight Track and Output to .parquet")
+    print("************************************************************")
 
     message_counts, unq_f = group_glider_messages(gliders_uk_df)
 
     print(f"message_counts:\n {message_counts}")
     print(f"unq_f:\n {unq_f.keys()}")
 
-    # create a loop to loop through all the most active gliders and output these to .parquet files
+    # Looping through all the most active gliders and outputting these to .parquet files
     keyidx_no = 0
     print(f"Retrieving Gliders with >1000 messages:")
     for i, j in message_counts:   
         if j > 1000:
             print("+++++++++")
             # print(f"Retrieving Glider {i} as it has >1000 messages.")
-            export_glider(message_counts, unq_f, keyidx=keyidx_no, return_df=False)
+            export_glider(message_counts, unq_f, keyidx=keyidx_no, output_dir=OUTPUT_DIR, return_df=False)
             keyidx_no += 1
 
 
@@ -560,7 +557,7 @@ def main():
 
     # Storing the data from the most active glider into a pandas DataFrame
     keyidx_sel = 0
-    g1df = export_glider(message_counts, unq_f, keyidx=keyidx_sel)
+    g1df = export_glider(message_counts, unq_f, keyidx=keyidx_sel, output_dir=OUTPUT_DIR)
 
     print(f"Selected glider dataframe for {message_counts[keyidx_sel][0]}:\n {g1df}")
 
