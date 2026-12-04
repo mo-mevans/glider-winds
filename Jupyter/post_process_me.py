@@ -1112,7 +1112,7 @@ def compare_glider_era5(df_glider, ds, alt_levels=None,
     # need to define alt_levels mapping pressure levels to approximate altitudes (m) for comparison.
     if alt_levels is None:
         # alt_levels = {975.1: 399.0, 950.0: 618.0, 925.0: 845.0, 900.0: 1074.0, 875.0: 1309.0, 850.0: 1544.0, 825.0: 1784.0, 804.5: 1992.0}
-        alt_levels = {975.0: 301, 950.0: 528, 925.0: 751, 900.0: 975, 875.0: 1215.0, 850.0: 1450, 825.0: 1696, 804.5: 1943.0}
+        alt_levels = {975.0: 301, 950.0: 528, 925.0: 751, 900.0: 975, 875.0: 1215.0, 850.0: 1450, 825.0: 1696, 800.0: 1943.0}
 
     results = []
 
@@ -1164,6 +1164,191 @@ def compare_glider_era5(df_glider, ds, alt_levels=None,
 
     print(f"Retained {len(results)}/{len(df_glider)} measurements within {max_alt_diff}m of an ERA5 level")
     return pd.DataFrame(results)
+
+
+def compare_glider_era5(df_glider, ds, alt_levels=None,
+                            lat_col='lat0', lon_col='lon0',
+                            time_col='timestamp', alt_col='zhat',
+                            u_col='uest', v_col='vest',
+                            u_err_col='u_combined', v_err_col='v_combined',
+                            max_alt_diff=100):
+    '''
+    Compare glider wind estimates to nearest ERA5 match by altitude.
+    Treats ERA5 as truth. Reports fraction of measurements within 1 and 2 sigma.
+
+    :param pandas.DataFrame df_glider: Glider data.
+    :param pandas.DataFrame ds: ERA5 data.
+    :param dict alt_levels: ERA5 pressure:altitude pairs.
+        Optional, defaults to None.
+    :param str lat_col: Glider latitude.
+        Optional, defaults to 'lat0'.
+    :param str lon_col: Glider longitude.
+        Optional, defaults to 'lon0'.
+    :param str time_col: Glider timestamp.
+        Optional, defaluts to 'timestamp'.
+    :param str alt_col: Glider altitude.
+        Optional, defaults to 'zhat'.
+    :param str u_col: Glider u-wind.
+        Optional, defaults to 'uest'.
+    :param str v_col: Glider v-wind.
+        Optional, defaults to 'vest'.
+    :param str u_err_col: Glider u-wind error.
+        Optional, defaults to 'u_combined'.
+    :param str v_err_col: Glider v-wind error.
+        Optional, defaults to 'v_combined'.
+    :param int max_alt_diff: Maximum altitude allowed between glider altitude and nearest ERA5 altitude.
+        Optional, defaults to 100 m
+
+    :return: DataFrame containing glider and matched ERA5 altitudes, their altitude
+        difference, u/v wind component residuals (glider minus ERA5), u/v wind residuals
+        normalized by the glider wind uncertainties (z-scores), glider and ERA5 u/v
+        wind components along with the ERA5 U-wind magnitudes and directions.
+    :rtype: pandas.DataFrame
+    '''
+
+    # need to define alt_levels mapping pressure levels to approximate altitudes (m) for comparison.
+    if alt_levels is None:
+        # alt_levels = {975.1: 399.0, 950.0: 618.0, 925.0: 845.0, 900.0: 1074.0, 875.0: 1309.0, 850.0: 1544.0, 825.0: 1784.0, 804.5: 1992.0}
+        alt_levels = {975.0: 301, 950.0: 528, 925.0: 751, 900.0: 975, 875.0: 1215.0, 850.0: 1450, 825.0: 1696, 800.0: 1943.0}
+
+    results = []
+
+    for _, row in df_glider.iterrows():
+
+        # find nearest ERA5 altitude level
+        nearest_pressure = min(alt_levels,
+                               key=lambda p: abs(alt_levels[p] - row[alt_col]))
+        nearest_alt = alt_levels[nearest_pressure]
+
+        # skip if too far from any ERA5 level
+        if abs(nearest_alt - row[alt_col]) > max_alt_diff:
+            continue
+        
+        # spatially interpolate to glider location
+        # interpolate ERA5 model point (at closest glider altitude) to glider lat/lon position and time
+        era5_point = ds.sel(pressure_level=nearest_pressure).interp(
+            latitude=row[lat_col],
+            longitude=row[lon_col],
+            valid_time=np.datetime64(pd.Timestamp(row[time_col], unit='s')),
+            method='linear'
+        )
+        print(f"Glider latitude: {row[lat_col]}")
+        print(f"Glider longitude: {row[lon_col]}")
+
+        u_era5 = float(era5_point['u'].values)
+        v_era5 = float(era5_point['v'].values)
+        magU_era5 = np.sqrt(u_era5**2 + v_era5**2)
+        dir_era5  = (270 - np.rad2deg(np.arctan2(v_era5, u_era5))) % 360
+
+        du = row[u_col] - u_era5
+        dv = row[v_col] - v_era5
+        zu = du / row[u_err_col]
+        zv = dv / row[v_err_col]
+
+        results.append({
+            'alt':          row[alt_col],
+            'era5_alt':     nearest_alt,
+            'alt_diff':     abs(nearest_alt - row[alt_col]),
+            'du':           du,
+            'dv':           dv,
+            'zu':           zu,
+            'zv':           zv,
+            'u_era5':       u_era5,
+            'v_era5':       v_era5,
+            'u_glider':     row[u_col],
+            'v_glider':     row[v_col],
+            'magU_era5':    magU_era5,
+            'dir_era5':     dir_era5
+        })
+
+    print(f"Retained {len(results)}/{len(df_glider)} measurements within {max_alt_diff}m of an ERA5 level")
+    return pd.DataFrame(results)
+
+
+# New function added to obtain full ERA5 wind profile for each glider cluster mid-pont location/time - 02/12/26
+def extract_cluster_era5_profiles(df_glider, ds, alt_levels=None,
+                                 lat_col='lat0', lon_col='lon0',
+                                 time_col='timestamp',
+                                 cluster_col='cluster'):
+    '''
+    Extract a complete ERA5 wind profile at each glider cluster's mid-point location/time.
+
+    Note: Clusters with a value of -1 (DBSCAN noise) are excluded.
+
+    :param pandas.DataFrame df_glider: Clustered glider data.
+    :param xarray.Dataset ds: ERA5 wind data.
+    :param dict alt_levels: ERA5 pressure: altitude pairs.
+        Optional, defaults to the mapping below. Must cover all loaded levels.
+    :param str lat_col: Glider latitude.
+        Optional, defaults to 'lat0'.
+    :param str lon_col: Glider longitude.
+        Optional, defaults to 'lon0'.
+    :param str time_col: Glider timestamp.
+        Optional, defaults to 'timestamp'.
+    :param str cluster_col: Glider cluster number.
+        Optional, defaults to 'cluster'.
+
+
+    :return: DataFrame containing cluster number, sampling location/time, ERA5 pressure,
+        ERA5 altitude, ERA5 u/v winds, ERA5 wind magnitude and meteorological direction.
+    :rtype: pandas.DataFrame
+    '''
+
+    if alt_levels is None:
+        alt_levels = {975.0: 301.0, 950.0: 528.0, 925.0: 751.0, 900.0: 975.0,
+            875.0: 1215.0, 850.0: 1450.0, 825.0: 1696.0, 800.0: 1943.0}
+
+    results = []
+
+    for cluster_id, cluster_df in df_glider.groupby(cluster_col):
+        if cluster_id == -1:
+            continue
+
+        # instead of using the mean values, consider using the mid-point values instead
+        # i.e. 0.5 * (cluster_df[lat_col].max() + cluster_df[lat_col].min())
+        # this is to match the convention used when finding the ref lat/lon and time for each bin
+        # latitude = cluster_df[lat_col].mean()
+        # longitude = cluster_df[lon_col].mean()
+        # timestamp = cluster_df[time_col].mean()
+
+        latitude = 0.5 * (cluster_df[lat_col].min() + cluster_df[lat_col].max())
+        longitude = 0.5 * (cluster_df[lon_col].min() + cluster_df[lon_col].max())
+        timestamp = 0.5 * (cluster_df[time_col].min() + cluster_df[time_col].max())
+
+
+        for pressure in alt_levels:
+            altitude = alt_levels[pressure]
+
+            # spatially interpolate ERA5 profile to glider cluster mid-point lat/lon location
+            # interpolate each ERA5 model level to the overall cluster mid-point position and time
+            era5_point = ds.sel(pressure_level=pressure).interp(
+                latitude=latitude,
+                longitude=longitude,
+                valid_time=np.datetime64(pd.Timestamp(timestamp, unit='s')),
+                method='linear'
+            )
+
+            u_era5 = float(era5_point['u'].values)
+            v_era5 = float(era5_point['v'].values)
+            magU_era5 = np.sqrt(u_era5**2 + v_era5**2)
+            dir_era5 = (270 - np.rad2deg(np.arctan2(v_era5, u_era5))) % 360
+
+            results.append({
+                cluster_col:     cluster_id,
+                'latitude':      latitude,
+                'longitude':     longitude,
+                'timestamp':     timestamp,
+                'era5_pres':     pressure,
+                'era5_alt':      altitude,
+                'u_era5':        u_era5,
+                'v_era5':        v_era5,
+                'magU_era5':     magU_era5,
+                'dir_era5':      dir_era5
+            })
+            
+
+    print(f"Extracted {len(results)} ERA5 cluster/pressure-level samples")
+    return pd.DataFrame(results).sort_values([cluster_col, 'era5_alt']).reset_index(drop=True)
 
 
 def plot_era5_residuals(results_df):
@@ -1731,7 +1916,6 @@ def main():
     print(f"Downloaded ERA5 DataArray u-wind dimensions:\n {ds['u'].dims}")
 
 
-
     #########################################################
     ### 6. Comparison of Glider Measurements Against ERA5 ###
     #########################################################
@@ -1759,6 +1943,15 @@ def main():
     plot_era5_bias_vs_alt(glider_era5_residuals)
     # plot ERA5 wind speeds and directions compared against the glider wind speed and direction profiles
     plot_glider_era5_profiles(df_glider_clean, glider_era5_residuals)
+
+
+    print(f"Inspecting full ERA5 wind profiles corrersponding to each nearest glider cluster.")
+    # DataFrame of full ERA5 wind profiles correponding to each nearest glider cluster
+    era5_profiles = extract_cluster_era5_profiles(df_glider_clean, ds)
+    print(f"ERA5 profiles:\n {era5_profiles}")
+
+    # plot full ERA5 wind profile against the corresponding glider cluster wind profile
+    plot_glider_era5_profiles(df_glider_clean, era5_profiles, alt_era5='era5_alt')
 
 
     #############################################################
