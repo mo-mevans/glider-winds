@@ -191,15 +191,67 @@ def filter_loc_time(df, start, end):
 
 
 
+def get_elevation(lat_lim, lon_lim, zoom=7, res=0.02, cache_dir='terrain_cache'):
+    '''
+    Download (and cache) AWS Terrain Tiles (Terrarium encoding) and return land elevation on a regular lat/lon grid.
+
+    :param tuple lat_lim, lon_lim: (min, max) extent of the grid.
+    :param int zoom: tile zoom level (7 is ~1 km, ample for a UK-wide map).
+    :param float res: output grid spacing in degrees.
+    :param str cache_dir: directory used to cache downloaded tiles.
+
+    :return: (lons, lats, elev) where elev is in metres (clipped at 0).
+    :rtype: tuple(numpy.ndarray)
+    '''
+    import io
+    import requests
+    from PIL import Image
+
+    n = 2 ** zoom
+    def tile_x(lon):
+        return (lon + 180) / 360 * n
+    def tile_y(lat):
+        r = np.radians(lat)
+        return (1 - np.arcsinh(np.tan(r)) / np.pi) / 2 * n
+
+    x0, x1 = int(tile_x(lon_lim[0])), int(tile_x(lon_lim[1]))
+    y0, y1 = int(tile_y(lat_lim[1])), int(tile_y(lat_lim[0]))
+
+    cache = Path(cache_dir)
+    cache.mkdir(exist_ok=True)
+    mosaic = np.zeros(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256), dtype=np.float32)
+    for ty in range(y0, y1 + 1):
+        for tx in range(x0, x1 + 1):
+            path = cache / f'{zoom}_{tx}_{ty}.png'
+            if not path.exists():
+                url = f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{zoom}/{tx}/{ty}.png'
+                resp = requests.get(url, timeout=30)
+                resp.raise_for_status()
+                path.write_bytes(resp.content)
+            rgb = np.asarray(Image.open(path).convert('RGB'), dtype=np.float32)
+            mosaic[(ty - y0) * 256:(ty - y0 + 1) * 256,
+                   (tx - x0) * 256:(tx - x0 + 1) * 256] = rgb[..., 0] * 256 + rgb[..., 1] + rgb[..., 2] / 256 - 32768
+
+    lons = np.arange(lon_lim[0], lon_lim[1] + res / 2, res)
+    lats = np.arange(lat_lim[0], lat_lim[1] + res / 2, res)
+    px = np.clip(((tile_x(lons) - x0) * 256).astype(int), 0, mosaic.shape[1] - 1)
+    py = np.clip(((tile_y(lats) - y0) * 256).astype(int), 0, mosaic.shape[0] - 1)
+    elev = mosaic[np.ix_(py, px)]
+    elev = np.clip(elev, 0, None)  # bathymetry and below-sea-level land clipped to 0; sea is masked in plot_messages
+    return lons, lats, elev
+
+
 def plot_messages(df, lat_col='latitude', lon_col='longitude',
                   lat_lim=(49.5, 61), lon_lim=(-8.5, 3), *,
-                  ogn_airfields, ogn_other_locations):
+                  ogn_airfields, ogn_other_locations, show_elevation=True):
     '''
     Plot the spatial distribution of glider messages on a map, coloured by time of day.
 
-    - df: DataFrame containing the glider messages, with columns for latitude, longitude, and timestamp.
-    - lat_col, lon_col: names of the columns in df that contain latitude and longitude values, respectively.
-    - lat_lim, lon_lim: fixed (min, max) map extent; defaults to the UK bounding box.
+    - param pandas.DataFrame df: DataFrame containing the glider messages, with columns for latitude, longitude, and timestamp.
+    - param str lat_col, str lon_col: names of the columns in df that contain latitude and longitude values, respectively.
+    - param tuple of floats lat_lim, lon_lim: fixed (min, max) map extent; defaults to the UK bounding box.
+    - param bool show_elevation: if True, shade the land by elevation (metres) with its own colorbar.
+
     - The function creates a map using Cartopy, plots the glider message locations as a scatter plot coloured by time of day, and displays the map with appropriate features and labels.
     - The timestamp is converted to hours of the day (0-24) for colouring the points, and a colorbar is added to indicate the time scale.
     '''
@@ -217,7 +269,17 @@ def plot_messages(df, lat_col='latitude', lon_col='longitude',
                            subplot_kw={'projection': ccrs.PlateCarree()})
     
     ax.add_feature(cfeature.LAND, facecolor='lightgrey')
-    ax.add_feature(cfeature.OCEAN, facecolor='lightblue')
+    if show_elevation:
+        lons, lats, elev = get_elevation(lat_lim, lon_lim)
+        terrain = ax.pcolormesh(lons, lats, np.ma.masked_invalid(elev),
+                                cmap='YlOrRd', vmin=0, vmax=1000, shading='auto', alpha=0.85,
+                                transform=ccrs.PlateCarree(), zorder=0.5)
+        ax.add_feature(cfeature.NaturalEarthFeature('physical', 'ocean', '10m'),
+                       facecolor='lightblue', zorder=0.6)
+        ecbar = fig.colorbar(terrain, ax=ax, shrink=0.8, pad=0.02, extend='max')
+        ecbar.set_label('Elevation (m)')
+    else:
+        ax.add_feature(cfeature.OCEAN, facecolor='lightblue')
     ax.add_feature(cfeature.COASTLINE, linewidth=0.5)
     ax.add_feature(cfeature.BORDERS, linewidth=0.5, linestyle='--')
     ax.add_feature(cfeature.RIVERS, linewidth=0.3)
