@@ -48,7 +48,7 @@ MIN_DURATION = 60
 gliderroot = "./glider_files/"
 # gliderfile = "flarm_aprs_FLRD029BF.parquet"
 gliderfile = "flarm_aprs_FLRD029BF.parquet"
-# gliderfile = "flarm_aprs_FLRDDE434.parquet"
+# gliderfile = "flarm_aprs_FLRDDB11F.parquet"
 
 # # globbing all the glider flight files and storing the file names in a list
 # # leave commented out for now - will be needed when dealing with several glider flights
@@ -923,11 +923,12 @@ def cov_est(t, result):
     ssr = 2 * np.sum(result.fun**2) / dof   # non-dimensional sum of squared residuals (normalized by degrees of freedom)
     try:
         cov = np.linalg.inv(j.T @ j) * ssr  # covariance approximation (J^T J)^-1 * residual_variance
-        cond = np.linalg.cond(j.T @ j)      # condition number of the Jacobian matrix, which indicates how sensitive the solution is to changes in the input data. A high condition number suggests that the problem is ill-conditioned and small changes in the data can lead to large changes in the parameter estimates.
+        cond = np.linalg.cond(j.T @ j)      # condition number of the Jacobian matrix, which indicates how sensitive the solution is to changes in the input data.
+                                            # A high condition number suggests that the problem is ill-conditioned and small changes in the data can lead to large changes in the parameter estimates.
+        print(f"Condition number: {cond}")
     except np.linalg.LinAlgError:
         cov = np.full((len(p_est), len(p_est)), np.nan)
 
-    print(f"Condition number: {cond}")
     print(f"non dimensional sum of squared residuals: {ssr:.3f}, degrees of freedom: {dof}")
     s_physical = np.sqrt(ssr) * 100  # convert from normalized units to physical units (metres)
     print(f"Typical residual: {s_physical:.2f} m")  
@@ -1019,6 +1020,12 @@ def nonlinmdl(fid, t_data, x_data, y_data, z_data, lat, lon, bidx, nbin, wins, n
         ybin = y_data[s:e] - y_data[s]  
         zbin = z_data[s:e]
 
+        # Skip bins with no data
+        if len(tbin) == 0:
+            print(f"Skipping bin {ntherm}-{i+1}: no data points")
+            i += 1
+            continue
+
         refts[i] = 0.5 * (t_data[s] + t_data[e-1])  # reference timestamp for the current bin
         reft[i] = datetime.datetime.fromtimestamp(refts[i], tz=datetime.timezone.utc)   # reference time as a datetime object for easier human-readable output
         lat0[i] = 0.5 * (lat[s] + lat[e])  # reference lat for the bin
@@ -1080,15 +1087,19 @@ def nonlinmdl(fid, t_data, x_data, y_data, z_data, lat, lon, bidx, nbin, wins, n
 
         # Find the first time index that is greater than one period
         # tbin - tbin[0] > period is a boolean array of False (0) and True (1) values
-        # np.argmax returns the index of the first True (1) value
-        p1x_idx = np.argmax(tbin - tbin[0] > period)
-        p1y_idx = np.argmax(tbin - tbin[0] > period)
+        # np.where returns indices where condition is True
+        period_indices = np.where(tbin - tbin[0] > period)[0]
 
-        if p1x_idx == 0 or p1y_idx == 0:
+        # Check if we have insufficient data to estimate phase:
+        # - len(period_indices) == 0: checks if the entire time span of the data doensn't cover one full period: i.e. tbin-tbin[0] is never greater than period.
+        # - period_indices[0] == 0: tbin[0] - tbin[0] > period --> 0 > period. This should never happen: i.e. 0 can't be greater than a postive number!
+        if len(period_indices) == 0 or period_indices[0] == 0:
             print("Error: period is longer than the duration of the data, cannot estimate phase. Setting phase to 0 for initial guess.")
             phix0 = 0
             phiy0 = 0
         else:
+            p1x_idx = period_indices[0]
+            p1y_idx = period_indices[0]
             # Estimate phases. Likely to have large error since we are using the omega estimation for this. But should help the fitting converge.
             x_idx = np.argmin(abs((x_res_lin - Rx0)[:p1x_idx]))
             y_idx = np.argmin(abs((y_res_lin - Ry0)[:p1y_idx]))
@@ -1471,9 +1482,9 @@ def main():
         # update window(s) to include trimming
         windows_trimmed = trim_window(windows, nwin, start_trim, end_trim)
 
-        # optional inspection plots
-        plot_window_alt_track(t, alt_m, x, y, windows, nwin)
-        plot_trimmed_window_xy_components(t, x, y, windows_trimmed, nwin)
+        # # optional inspection plots
+        # plot_window_alt_track(t, alt_m, x, y, windows, nwin)
+        # plot_trimmed_window_xy_components(t, x, y, windows_trimmed, nwin)
 
     # updating windows to reflect the trim
     windows = windows_trimmed
@@ -1517,7 +1528,7 @@ def main():
 
             # Estimate global period for the current thermalling window using the omega_guess function, which analyzes the time series data to provide an initial estimate of the angular rate of rotation (omega). 
             # This is used to determine the period of oscillation for binning and fitting purposes.
-            globomega0 = omega_guess(t_data, x_data, y_data, plot=True)
+            globomega0 = omega_guess(t_data, x_data, y_data, plot=False)
             globP = 2*np.pi/abs(globomega0)
             if globP > 1.5*30 or globP < 0.5*30:
                 globP = 30
