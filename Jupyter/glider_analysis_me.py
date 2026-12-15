@@ -45,7 +45,7 @@ MIN_DURATION = 60
 # Configuration
 
 # gliderroot = "../Sample Data/OGN_sample_2/"
-gliderroot = "./glider_files/"
+gliderroot = "./20260925_0900Z-1600Z_UK/"
 # gliderfile = "flarm_aprs_FLRD029BF.parquet"
 gliderfile = "flarm_aprs_FLRD029BF.parquet"
 # gliderfile = "flarm_aprs_FLRDDB11F.parquet"
@@ -466,7 +466,7 @@ def plt_therm_res(t, x, y, alt_m, windows, ang_rate_thresh=0.02,
     # ax3.set_ylim([-1, 1])
     ax3.legend()
     plt.tight_layout()
-    plt.show()
+    # plt.show()
 
     print(f"Number of thermal soaring windows: {len(windows)}")
 
