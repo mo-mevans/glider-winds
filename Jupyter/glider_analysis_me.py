@@ -1009,6 +1009,7 @@ def nonlinmdl(fid, t_data, x_data, y_data, z_data, lat, lon, bidx, nbin, wins, n
     thermidx = np.zeros(nbin, dtype=int)# thermalling window index for each bin, used to associate bins with their corresponding thermalling window in the results dictionary
     thermidx[:] = ntherm                # function is called for each thermalling window, so all bins processed in this call will have the same thermalling window index
 
+    valid_bins = []  # Track which bins were successfully processed
     i = 0   # initialse row index for the results arrays, which will be incremented for each bin processed in the loop below.
     for s,e in bidx:
 
@@ -1028,8 +1029,8 @@ def nonlinmdl(fid, t_data, x_data, y_data, z_data, lat, lon, bidx, nbin, wins, n
 
         refts[i] = 0.5 * (t_data[s] + t_data[e-1])  # reference timestamp for the current bin
         reft[i] = datetime.datetime.fromtimestamp(refts[i], tz=datetime.timezone.utc)   # reference time as a datetime object for easier human-readable output
-        lat0[i] = 0.5 * (lat[s] + lat[e])  # reference lat for the bin
-        lon0[i] = 0.5 * (lon[s] + lon[e])  # reference lon for the bin
+        lat0[i] = 0.5 * (lat[s] + lat[e-1])  # reference lat for the bin
+        lon0[i] = 0.5 * (lon[s] + lon[e-1])  # reference lon for the bin
 
         # Conduct linear regression on each component of position against time to extract linear drift and vertical rise rate. 
         # This is used to inform the initial guess for the non-linear fitting procedure.
@@ -1228,7 +1229,7 @@ def nonlinmdl(fid, t_data, x_data, y_data, z_data, lat, lon, bidx, nbin, wins, n
             print(f"NAX: {nax}")
             plot_nonlin_bin_fit(nax, fig, fig2, ntherm, i, bin_coords)
 
-
+        valid_bins.append(i)  # Mark this bin as successfully processed
         i += 1
 # ------------ for loop iterating over bins ends here ---------------
 
@@ -1258,8 +1259,9 @@ def nonlinmdl(fid, t_data, x_data, y_data, z_data, lat, lon, bidx, nbin, wins, n
     # this tells us the indices of the original data (with all thermal windows) that correspond to each bin.
     win = [(x + wins, y + wins) for x, y in bidx]
 
-    # Append all the results from all of the bins for this thermalling window to the pandas dataframe created at the start of the cell.
-    new_rows = pd.DataFrame({'id': fidarr, 'timestamp': refts, 'time': reft, 'lat0': lat0, 'lon0': lon0, 'thermidx': thermidx, 'win': win, 'omegaest': omegaest,'omegastd': omegastd,'Rxest': Rxest, 'phixest': phixest,'uest': uest, 'ustd': ustd, 'x0est': x0est, 'Ryest': Ryest, 'phiyest': phiyest, 'vest': vest, 'vstd': vstd, 'y0est': y0est, 'magU': magU, 'stdmagU': stdmagU, 'bUdeg': bUdeg, 'dbUdeg': dbUdeg, 'dz': dz, 'zhat': zhat, 'zdot': zdot})
+    # Only include valid bins (those that were successfully processed) in the output dataframe
+    valid_bins_array = np.array(valid_bins)
+    new_rows = pd.DataFrame({'id': fidarr, 'timestamp': refts[valid_bins_array], 'time': reft[valid_bins_array], 'lat0': lat0[valid_bins_array], 'lon0': lon0[valid_bins_array], 'thermidx': thermidx[valid_bins_array], 'win': [win[i] for i in valid_bins_array], 'omegaest': omegaest[valid_bins_array],'omegastd': omegastd[valid_bins_array],'Rxest': Rxest[valid_bins_array], 'phixest': phixest[valid_bins_array],'uest': uest[valid_bins_array], 'ustd': ustd[valid_bins_array], 'x0est': x0est[valid_bins_array], 'Ryest': Ryest[valid_bins_array], 'phiyest': phiyest[valid_bins_array], 'vest': vest[valid_bins_array], 'vstd': vstd[valid_bins_array], 'y0est': y0est[valid_bins_array], 'magU': magU[valid_bins_array], 'stdmagU': stdmagU[valid_bins_array], 'bUdeg': bUdeg[valid_bins_array], 'dbUdeg': dbUdeg[valid_bins_array], 'dz': dz[valid_bins_array], 'zhat': zhat[valid_bins_array], 'zdot': zdot[valid_bins_array]})
     results = pd.concat([results, new_rows], ignore_index=True)
 
     return results
