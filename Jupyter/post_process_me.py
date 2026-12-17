@@ -76,7 +76,7 @@ print(f"file id: {gliderfile}")
 
 
 # Radiosonde File Configuration
-sonderoot = "./"
+sonderoot = "./radiosonde_data/"
 sondeymd = TIMESTAMP_SONDE.strftime('%Y%m%d')
 sondehr = TIMESTAMP_SONDE.strftime('%H')
 
@@ -84,6 +84,9 @@ sondehr = TIMESTAMP_SONDE.strftime('%H')
 # radiosonde sample selected
 sondefile = f"{sondeymd+sondehr}-{STATION_SONDE}.csv"
 sondepath = sonderoot + sondefile
+
+# ERA5 File Configuration
+era5root = "./era5_data/"
 
 
 def load_data(filepath):
@@ -1866,8 +1869,7 @@ def main():
 
     # ERA5 times of interest - derived from the glider time range
     era5_times = pd.to_datetime(df_glider['time'], format='ISO8601', utc=True)
-    time_hours = [(str(t)+':00') for t in range(era5_times.dt.hour.min(), 24)]
-
+    time_hours = [(f"{t:02d}:00") for t in range(era5_times.dt.hour.min(), 24)]
 
     # ERA5 lat/lon Region of interest
     era5_bbox = calculate_era5_bbox(
@@ -1887,29 +1889,23 @@ def main():
     # Two example retrievals of ERA5 reanalysis data for wind components at various pressure levels.
     # Uncomment and modify as needed to retrieve data.
     # The file will be saved in the current working directory.
-    if os.path.exists(f'era5_winds_{current_day['year']+current_day['month']+current_day['day']}.nc'):
-        print(f"era5_{current_day['year']+current_day['month']+current_day['day']}.nc already exists, skipping ERA5 retrieval.")
-    else:
-        retrieve_era5_winds(c, year=current_day['year'], month=current_day['month'], day=current_day['day'],
-                            times=time_hours,
-                            area=era5_bbox,
-                            pressure_levels=pressure_levels,
-                            output_path=f'era5_winds_{current_day['year']+current_day['month']+current_day['day']}.nc')
+    retrieve_era5_winds(c, year=current_day['year'], month=current_day['month'], day=current_day['day'],
+                        times=time_hours,
+                        area=era5_bbox,
+                        pressure_levels=pressure_levels,
+                        output_path=f'{era5root}/era5_winds_{current_day['year']+current_day['month']+current_day['day']}.nc')
 
 
-    if os.path.exists(f'era5_winds_{next_day['year']+next_day['month']+next_day['day']}_00.nc'):
-        print(f"era5_{next_day['year']+next_day['month']+next_day['day']}_00.nc already exists, skipping ERA5 retrieval.")
-    else:
-        retrieve_era5_winds(c, year=next_day['year'], month=next_day['month'], day=next_day['day'],
-                            times=['00:00'],
-                            area=era5_bbox,
-                            pressure_levels=pressure_levels,
-                            output_path=f'era5_winds_{next_day['year']+next_day['month']+next_day['day']}_00.nc')
+    retrieve_era5_winds(c, year=next_day['year'], month=next_day['month'], day=next_day['day'],
+                        times=['00:00'],
+                        area=era5_bbox,
+                        pressure_levels=pressure_levels,
+                        output_path=f'{era5root}/era5_winds_{next_day['year']+next_day['month']+next_day['day']}_00.nc')
 
     
     # Read in ERA5 wind profile .nc file(s), straight into a xarray DataArray(s).
-    ds_day = load_nc(f'era5_winds_{current_day['year']+current_day['month']+current_day['day']}.nc')
-    ds_nextday = load_nc(f'era5_winds_{next_day['year']+next_day['month']+next_day['day']}_00.nc')
+    ds_day = load_nc(f'{era5root}/era5_winds_{current_day['year']+current_day['month']+current_day['day']}.nc')
+    ds_nextday = load_nc(f'{era5root}/era5_winds_{next_day['year']+next_day['month']+next_day['day']}_00.nc')
     # Combine the two xarrays into a single dataset for interpolation.
     ds = xr.concat([ds_day, ds_nextday], dim='valid_time').sortby('valid_time')
     print(f"Downloaded ERA5 DataArray co-ordinates:\n {ds.coords}")
