@@ -39,7 +39,7 @@ ROOT = f"/data/scratch/matt.evans/aprs_data/{pd.Timestamp(BEACONS_DATE).strftime
 
 # output directory name, e.g. 20260925_0900Z-1600Z_UK (end time is the hour after the last hour retrieved)
 # this location is used to store each separate glider .parquet file
-OUTPUT_DIR = f"{BEACONS_DATE}_{BEACONS_TIMES[0]}00Z-{int(BEACONS_TIMES[-1]) + 1:02d}00Z_UK"
+OUTPUT_DIR = f"./glider_raw/{BEACONS_DATE}_{BEACONS_TIMES[0]}00Z-{int(BEACONS_TIMES[-1]) + 1:02d}00Z_UK"
 
 filenames = []
 for beacon_time in BEACONS_TIMES:
@@ -384,9 +384,10 @@ def save_parquet(df, start, end, return_name=False):
     start_ymd, start_hms = parse_times(start)
     end_ymd, end_hms = parse_times(end)
 
+    output_root = f'./glider_raw/'
     output_name = f'aprs_data_{start_ymd}_T{start_hms}-{end_hms}_UKfilter.parquet'
     # modify filename as needed for your data stream
-    df.to_parquet(output_name)
+    df.to_parquet(output_root+output_name)
 
     if return_name:
         return output_name

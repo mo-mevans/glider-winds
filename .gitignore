@@ -12,7 +12,8 @@ __pycache__/
 # Data directories (large datasets)
 era5_data/
 radiosonde_data/
-glider_files/
+glider_raw/
+glider_processed/
 ogn_locations/
 
 # Output/processed data

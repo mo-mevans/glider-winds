@@ -45,7 +45,7 @@ MIN_DURATION = 60
 # Configuration
 
 # gliderroot = "../Sample Data/OGN_sample_2/"
-gliderroot = "./20260925_0900Z-1600Z_UK/"
+gliderroot = "./glider_raw/20260925_0900Z-1600Z_UK/"
 # gliderfile = "flarm_aprs_FLRD029BF.parquet"
 gliderfile = "flarm_aprs_ICA405692.parquet"
 # gliderfile = "flarm_aprs_FLRDDB11F.parquet"
