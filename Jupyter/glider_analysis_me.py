@@ -63,7 +63,7 @@ gliderpath = gliderroot + gliderfile
 fid = gliderpath.split('_')[-1].split('.')[0]
 print(fid)
 
-outdir = "."
+outdir = "./glider_processed"
 
 # # 0.3 Shared Helper Functions
 
