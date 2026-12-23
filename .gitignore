@@ -13,7 +13,6 @@ __pycache__/
 era5_data/
 radiosonde_data/
 glider_raw/
-glider_processed/
 ogn_locations/
 
 # Output/processed data
