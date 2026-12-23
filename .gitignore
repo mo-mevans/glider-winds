@@ -1,1 +1,40 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+
+# IDE
+.vscode/
+
+# Data directories (large datasets)
+era5_data/
+radiosonde_data/
+glider_files/
+ogn_locations/
+
+# Output/processed data
+glider_processed/
+nonlinfit_results_*.csv
+
+# Terrain cache
 terrain_cache/
+
+# Environment files (if you have any)
+.env
+*.env
+
+# Jupyter/IPython
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
+*~

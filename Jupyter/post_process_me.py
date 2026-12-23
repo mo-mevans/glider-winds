@@ -43,7 +43,7 @@ from datetime import timedelta
 radiosondes_uk = {
     "Camborne": ["03808", 50.218, -5.326],
     "Herstmonceux": ["03882", 50.891, 0.317],
-    "Watnall": ["03554", 53.006, -1.250],
+    "Watnall": ["03354", 53.006, -1.250],
     "Albemarle": ["03238", 55.019, -1.878],
     "Castorbay": ["03918", 54.501, -6.339],
     "Larkhill": ["03743", 51.202, -1.806],
@@ -69,8 +69,8 @@ TIME_SONDE = int(TIMESTAMP_SONDE.hour) + (int(TIMESTAMP_SONDE.minute) / 60)
 # # 1. Load in fitting results and radiosonde data
 
 # Glider File Configuration
-gliderroot = "./"
-gliderfile = "nonlinfit_results_FLRD029BF.csv" # CHANGE THIS for the glider file of interest
+gliderroot = "./glider_processed/"
+gliderfile = "nonlinfit_results_ICA405692.csv" # CHANGE THIS for the glider file of interest
 gliderpath = gliderroot + gliderfile
 print(f"file id: {gliderfile}")
 
@@ -1268,7 +1268,7 @@ def compare_glider_era5(df_glider, ds, alt_levels=None,
     return pd.DataFrame(results)
 
 
-# New function added to obtain full ERA5 wind profile for each glider cluster mid-pont location/time - 02/12/26
+# New function added to obtain full ERA5 wind profile for each glider cluster mid-point location/time - 02/12/26
 def extract_cluster_era5_profiles(df_glider, ds, alt_levels=None,
                                  lat_col='lat0', lon_col='lon0',
                                  time_col='timestamp',
@@ -1889,23 +1889,27 @@ def main():
     # Two example retrievals of ERA5 reanalysis data for wind components at various pressure levels.
     # Uncomment and modify as needed to retrieve data.
     # The file will be saved in the current working directory.
+    # Station is in the filenames so different radiosonde sites on the same date don't reuse each other's files.
+    era5_day_path = f"{era5root}era5_winds_{current_day['year']+current_day['month']+current_day['day']}_{STATION_SONDE}.nc"
+    era5_nextday_path = f"{era5root}era5_winds_{next_day['year']+next_day['month']+next_day['day']}_00_{STATION_SONDE}.nc"
+
     retrieve_era5_winds(c, year=current_day['year'], month=current_day['month'], day=current_day['day'],
                         times=time_hours,
                         area=era5_bbox,
                         pressure_levels=pressure_levels,
-                        output_path=f'{era5root}/era5_winds_{current_day['year']+current_day['month']+current_day['day']}.nc')
+                        output_path=era5_day_path)
 
 
     retrieve_era5_winds(c, year=next_day['year'], month=next_day['month'], day=next_day['day'],
                         times=['00:00'],
                         area=era5_bbox,
                         pressure_levels=pressure_levels,
-                        output_path=f'{era5root}/era5_winds_{next_day['year']+next_day['month']+next_day['day']}_00.nc')
+                        output_path=era5_nextday_path)
 
     
     # Read in ERA5 wind profile .nc file(s), straight into a xarray DataArray(s).
-    ds_day = load_nc(f'{era5root}/era5_winds_{current_day['year']+current_day['month']+current_day['day']}.nc')
-    ds_nextday = load_nc(f'{era5root}/era5_winds_{next_day['year']+next_day['month']+next_day['day']}_00.nc')
+    ds_day = load_nc(era5_day_path)
+    ds_nextday = load_nc(era5_nextday_path)
     # Combine the two xarrays into a single dataset for interpolation.
     ds = xr.concat([ds_day, ds_nextday], dim='valid_time').sortby('valid_time')
     print(f"Downloaded ERA5 DataArray co-ordinates:\n {ds.coords}")

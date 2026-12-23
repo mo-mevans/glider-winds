@@ -565,14 +565,12 @@ def main():
 
     gliders_uk_df = filter_loc_time(gliders_df, start_time, end_time)
 
-
+    ogn_airfields_active = './ogn_locations/ogn_receiver_airfields_active.parquet'
+    ogn_other_active = './ogn_locations/ogn_receiver_other_locations_active.parquet'
     # UK OGN Receiver Locations
-    ogn_airfields = load_ogn_receiver_locations(
-    'ogn_receiver_airfields_active.parquet'
-    )
-    ogn_other_locations = load_ogn_receiver_locations(
-        'ogn_receiver_other_locations_active.parquet'
-    )
+    ogn_airfields = load_ogn_receiver_locations(ogn_airfields_active)
+    ogn_other_locations = load_ogn_receiver_locations(ogn_other_active)
+
     # Visualise the distribution of glider messages over the UK for the filtered data, coloured by time of day.
     plot_messages(gliders_uk_df, ogn_airfields=ogn_airfields, ogn_other_locations=ogn_other_locations)
 

@@ -47,7 +47,7 @@ MIN_DURATION = 60
 # gliderroot = "../Sample Data/OGN_sample_2/"
 gliderroot = "./20260925_0900Z-1600Z_UK/"
 # gliderfile = "flarm_aprs_FLRD029BF.parquet"
-gliderfile = "flarm_aprs_FLRD029BF.parquet"
+gliderfile = "flarm_aprs_ICA405692.parquet"
 # gliderfile = "flarm_aprs_FLRDDB11F.parquet"
 
 # # globbing all the glider flight files and storing the file names in a list
@@ -780,6 +780,11 @@ def omega_guess(t_data, x_data, y_data, plot=True):
     :rtype: float
     '''
 
+    # Check for minimum data points (need at least 3 to fit linear model with 2 parameters)
+    if len(t_data) < 3:
+        print(f"Warning: Window has only {len(t_data)} data points. Need at least 3 for linear fitting. Setting omega0=0.")
+        return 0.0
+
     tn = t_data - t_data[0]  # normalize time to start at 0 for better numerical stability
     xn = x_data - x_data[0]  # normalize position to start at 0 for better numerical stability
     yn = y_data - y_data[0]
@@ -1027,6 +1032,12 @@ def nonlinmdl(fid, t_data, x_data, y_data, z_data, lat, lon, bidx, nbin, wins, n
             i += 1
             continue
 
+        # Skip bins with too few data points (need at least 3 to fit linear model with 2 parameters)
+        if len(tbin) < 3:
+            print(f"Skipping bin {ntherm}-{i+1}: only {len(tbin)} data points (need at least 3)")
+            i += 1
+            continue
+
         refts[i] = 0.5 * (t_data[s] + t_data[e-1])  # reference timestamp for the current bin
         reft[i] = datetime.datetime.fromtimestamp(refts[i], tz=datetime.timezone.utc)   # reference time as a datetime object for easier human-readable output
         lat0[i] = 0.5 * (lat[s] + lat[e-1])  # reference lat for the bin
@@ -1260,7 +1271,7 @@ def nonlinmdl(fid, t_data, x_data, y_data, z_data, lat, lon, bidx, nbin, wins, n
     win = [(x + wins, y + wins) for x, y in bidx]
 
     # Only include valid bins (those that were successfully processed) in the output dataframe
-    valid_bins_array = np.array(valid_bins)
+    valid_bins_array = np.array(valid_bins, dtype=int)
     new_rows = pd.DataFrame({'id': fidarr, 'timestamp': refts[valid_bins_array], 'time': reft[valid_bins_array], 'lat0': lat0[valid_bins_array], 'lon0': lon0[valid_bins_array], 'thermidx': thermidx[valid_bins_array], 'win': [win[i] for i in valid_bins_array], 'omegaest': omegaest[valid_bins_array],'omegastd': omegastd[valid_bins_array],'Rxest': Rxest[valid_bins_array], 'phixest': phixest[valid_bins_array],'uest': uest[valid_bins_array], 'ustd': ustd[valid_bins_array], 'x0est': x0est[valid_bins_array], 'Ryest': Ryest[valid_bins_array], 'phiyest': phiyest[valid_bins_array], 'vest': vest[valid_bins_array], 'vstd': vstd[valid_bins_array], 'y0est': y0est[valid_bins_array], 'magU': magU[valid_bins_array], 'stdmagU': stdmagU[valid_bins_array], 'bUdeg': bUdeg[valid_bins_array], 'dbUdeg': dbUdeg[valid_bins_array], 'dz': dz[valid_bins_array], 'zhat': zhat[valid_bins_array], 'zdot': zdot[valid_bins_array]})
     results = pd.concat([results, new_rows], ignore_index=True)
 
@@ -1531,11 +1542,16 @@ def main():
             # Estimate global period for the current thermalling window using the omega_guess function, which analyzes the time series data to provide an initial estimate of the angular rate of rotation (omega). 
             # This is used to determine the period of oscillation for binning and fitting purposes.
             globomega0 = omega_guess(t_data, x_data, y_data, plot=False)
-            globP = 2*np.pi/abs(globomega0)
-            if globP > 1.5*30 or globP < 0.5*30:
+            if globomega0 == 0 or abs(globomega0) < 1e-6:
                 globP = 30
                 globomega0 = 2*np.pi/30
-                print("Error estimating global period - setting to 30s")
+                print("Warning: omega_guess returned 0 or near-zero value. Setting to default period of 30s")
+            else:
+                globP = 2*np.pi/abs(globomega0)
+                if globP > 1.5*30 or globP < 0.5*30:
+                    globP = 30
+                    globomega0 = 2*np.pi/30
+                    print("Error estimating global period - setting to 30s")
 
             print(f"global period estimation for window {ntherm}: P={globP:.1f} s based on omega_guess={globomega0:.3f} rad/s")
 
